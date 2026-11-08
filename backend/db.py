@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import secrets as _secrets
+import sqlite3
 from datetime import datetime, date, timezone
 from typing import Any, Optional
 
@@ -236,6 +237,45 @@ async def save_attempt(conn: aiosqlite.Connection, data: dict) -> dict:
 
     result_token = _secrets.token_urlsafe(16)
 
+    try:
+        cursor_ctx = await _insert_attempt(conn, data, result_token)
+    except sqlite3.IntegrityError:
+        # Two identical requests raced (double click / network retry): keep the first, never duplicate.
+        await conn.rollback()
+        async with conn.execute(
+            "SELECT id FROM attempts WHERE attempt_uuid = ?", (data['attempt_uuid'],)
+        ) as cursor:
+            existing = await cursor.fetchone()
+        if existing:
+            return {'id': existing[0], 'existing': True}
+        raise
+    attempt_id = cursor_ctx
+
+    compression_events = data.get('compression_events', [])
+    if compression_events:
+        await conn.executemany(
+            """INSERT OR IGNORE INTO compression_events
+               (attempt_id, seq, depth_cm, bpm, recoil_pct, points, combo_at)
+               VALUES (?,?,?,?,?,?,?)""",
+            [
+                (
+                    attempt_id,
+                    ev.get('seq', i),
+                    ev['depth_cm'],
+                    ev.get('bpm'),
+                    ev.get('recoil_pct'),
+                    ev.get('points', 0),
+                    ev.get('combo_at', 0),
+                )
+                for i, ev in enumerate(compression_events)
+            ],
+        )
+
+    await conn.commit()
+    return {'id': attempt_id, 'existing': False}  # type: ignore[return-value]
+
+
+async def _insert_attempt(conn: aiosqlite.Connection, data: dict, result_token: str) -> int:
     async with conn.execute(
         """INSERT INTO attempts (
             attempt_uuid, session_id, participant_id, player_order,
@@ -268,30 +308,7 @@ async def save_attempt(conn: aiosqlite.Connection, data: dict) -> dict:
             result_token,
         ),
     ) as cursor:
-        attempt_id = cursor.lastrowid
-
-    compression_events = data.get('compression_events', [])
-    if compression_events:
-        await conn.executemany(
-            """INSERT OR IGNORE INTO compression_events
-               (attempt_id, seq, depth_cm, bpm, recoil_pct, points, combo_at)
-               VALUES (?,?,?,?,?,?,?)""",
-            [
-                (
-                    attempt_id,
-                    ev.get('seq', i),
-                    ev['depth_cm'],
-                    ev.get('bpm'),
-                    ev.get('recoil_pct'),
-                    ev.get('points', 0),
-                    ev.get('combo_at', 0),
-                )
-                for i, ev in enumerate(compression_events)
-            ],
-        )
-
-    await conn.commit()
-    return {'id': attempt_id, 'existing': False}  # type: ignore[return-value]
+        return cursor.lastrowid  # type: ignore[return-value]
 
 
 async def get_leaderboard(
@@ -330,6 +347,7 @@ async def get_leaderboard(
             a.depth_good_percent,
             a.rate_good_percent,
             a.completed_at,
+            COUNT(*) OVER (PARTITION BY a.participant_id) AS attempt_count,
             ROW_NUMBER() OVER (
                 PARTITION BY a.participant_id
                 ORDER BY
@@ -337,7 +355,8 @@ async def get_leaderboard(
                     a.depth_good_percent DESC,
                     a.rate_good_percent  DESC,
                     a.max_combo          DESC,
-                    a.completed_at       ASC
+                    a.completed_at       ASC,
+                    a.id                 ASC
             ) AS rn
         FROM attempts a
         LEFT JOIN participants p ON p.id = a.participant_id
@@ -362,6 +381,7 @@ async def get_leaderboard(
         compression_count,
         depth_good_percent,
         rate_good_percent,
+        attempt_count,
         completed_at
     FROM best
     WHERE rn = 1
@@ -387,6 +407,8 @@ async def get_leaderboard(
             'compression_count': row['compression_count'],
             'depth_good_percent': row['depth_good_percent'],
             'rate_good_percent': row['rate_good_percent'],
+            'attempt_count': row['attempt_count'],
+            'achieved_at': row['completed_at'],
             'completed_at': row['completed_at'],
         }
         for row in rows
@@ -426,7 +448,8 @@ async def get_personal_best(
     WHERE p.student_number = ?
       AND a.invalidated_at IS NULL
       {event_filter}
-    ORDER BY a.score DESC, a.depth_good_percent DESC, a.completed_at ASC
+    ORDER BY a.score DESC, a.depth_good_percent DESC, a.rate_good_percent DESC,
+             a.max_combo DESC, a.completed_at ASC, a.id ASC
     LIMIT 1
     """
     async with conn.execute(best_query, params) as cursor:
@@ -519,27 +542,55 @@ async def get_admin_attempts(
 
     where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
     count_query = f"""
-    SELECT COUNT(*) FROM attempts a
+    SELECT COUNT(*),
+           COALESCE(SUM(CASE WHEN a.invalidated_at IS NULL THEN 1 ELSE 0 END), 0),
+           COUNT(DISTINCT a.participant_id)
+    FROM attempts a
     LEFT JOIN participants p ON p.id = a.participant_id {where}
     """
     async with conn.execute(count_query, params) as cur:
-        total = (await cur.fetchone())[0]
+        total, valid_total, participant_total = tuple(await cur.fetchone())
 
     offset = (page - 1) * per_page
+    # Every challenge is listed. `is_best` marks the single representative (highest-score,
+    # non-invalidated) attempt per participant/victim/scoring-version — the exact record the
+    # public leaderboard uses — and `attempt_no` is the participant's challenge order.
     data_query = f"""
+    WITH valid_best AS (
+        SELECT id FROM (
+            SELECT id, ROW_NUMBER() OVER (
+                PARTITION BY participant_id, victim_type, scoring_version
+                ORDER BY score DESC, depth_good_percent DESC, rate_good_percent DESC,
+                         max_combo DESC, completed_at ASC, id ASC
+            ) AS rn
+            FROM attempts
+            WHERE invalidated_at IS NULL AND participant_id IS NOT NULL
+        ) WHERE rn = 1
+    ),
+    numbered AS (
+        SELECT id,
+               ROW_NUMBER() OVER (PARTITION BY participant_id ORDER BY completed_at ASC, id ASC) AS attempt_no,
+               COUNT(*) OVER (PARTITION BY participant_id) AS attempt_total
+        FROM attempts WHERE participant_id IS NOT NULL
+    )
     SELECT
         a.id, a.attempt_uuid, a.player_order, a.victim_type,
         a.score, a.grade, a.xp, a.max_combo,
         a.compression_count, a.observed_count, a.missing_count,
         a.average_depth, a.average_bpm, a.average_recoil,
         a.depth_good_percent, a.rate_good_percent,
-        a.elapsed_seconds, a.completed_at,
+        a.elapsed_seconds, a.completed_at, a.scoring_version,
         a.invalidated_at, a.invalidated_reason,
-        p.student_number, p.name, p.phone
+        p.student_number, p.name, p.phone,
+        COALESCE(n.attempt_no, 1) AS attempt_no,
+        COALESCE(n.attempt_total, 1) AS attempt_total,
+        CASE WHEN vb.id IS NOT NULL THEN 1 ELSE 0 END AS is_best
     FROM attempts a
     LEFT JOIN participants p ON p.id = a.participant_id
+    LEFT JOIN numbered n ON n.id = a.id
+    LEFT JOIN valid_best vb ON vb.id = a.id
     {where}
-    ORDER BY a.completed_at DESC
+    ORDER BY a.completed_at DESC, a.id DESC
     LIMIT ? OFFSET ?
     """
     async with conn.execute(data_query, params + [per_page, offset]) as cursor:
@@ -548,6 +599,8 @@ async def get_admin_attempts(
     return {
         'attempts': [dict(row) for row in rows],
         'total': total,
+        'valid_total': valid_total,
+        'participant_total': participant_total,
         'page': page,
         'per_page': per_page,
     }

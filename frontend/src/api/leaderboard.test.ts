@@ -28,3 +28,13 @@ it('merges legacy and current scoring records without hiding real participants',
     [1, '제*', 75], [2, '권*', 50], [3, '김*', 0],
   ]);
 });
+
+it('uses the same tie-break as the server and sums challenge counts across scoring versions', async () => {
+  const entry = (over: Record<string, unknown>) => ({ rank: 1, participant_id: 1, masked_name: '제*', masked_student_number: '202***830', score: 80, grade: 'A', xp: 80, max_combo: 3, depth_good_percent: 50, rate_good_percent: 50, attempt_count: 2, achieved_at: '2026-01-01T00:00:00Z', ...over });
+  const responses: Record<string, unknown[]> = { '1': [entry({ depth_good_percent: 50 })], '2': [entry({ depth_good_percent: 70, max_combo: 1, attempt_count: 3, achieved_at: '2026-01-02T00:00:00Z' })] };
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => ({ ok: true, json: async () => ({ entries: responses[new URL(url).searchParams.get('scoring_version') as string], stats: { today_participants: 1, total_attempts: 5 }, event_id: 1, event_info: null }) })));
+  const result = await getLeaderboard({ limit: 100 });
+  expect(result.entries).toHaveLength(1);
+  expect(result.entries[0]).toMatchObject({ depthGoodPercent: 70, attemptCount: 5, maxCombo: 1 });
+  expect(result.stats.totalAttempts).toBe(5);
+});

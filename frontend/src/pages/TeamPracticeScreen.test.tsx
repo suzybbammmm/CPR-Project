@@ -5,6 +5,8 @@ import { summarizeChart } from '../utils/practiceChart';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { TeamPracticeScreen, TeamPracticeScreenProps } from './TeamPracticeScreen';
+import type { TeamRoundResult } from '../live/teamSession';
+import { ANALYSIS_SCENARIOS } from '../utils/sessionAnalysisScenarios';
 import { getParticipantReading } from '../demo/scenario';
 const base: TeamPracticeScreenProps = {
  mode:'live',victimType:'adult',playerCount:4,phase:'setup',currentPlayerIndex:0,elapsedSeconds:0,remainingSeconds:30,connected:false,
@@ -90,4 +92,116 @@ it('renders actual recorded metrics with a resting sensor offset',()=>{
  const html=renderToStaticMarkup(<TeamPracticeScreen {...base} phase="results" results={state.results}/>);
  for(const text of ['>75</strong>','>5.0 ','>110 ','평균 깊이','평균 속도','완료 압박']) expect(html).toContain(text);
  expect(html).not.toContain('분석 대기');
+});
+
+const attempt = (over: Partial<TeamRoundResult>): TeamRoundResult => ({ attemptUuid: 'a', playerIndex: 0, elapsedSeconds: 30, compressionCount: 40, observedCount: 40, missingCount: 0, score: 60, avgDepth: 5.2, avgBpm: 108, avgRecoil: 92, depthGoodPercent: 70, rateGoodPercent: 70, maxCombo: 3, xp: 60, grade: 'C', history: [], roundNumber: 1, participant: { studentNumber: '20240001', name: '김하나' }, ...over });
+const normalizeMode = (html: string) => html.replace(/시연 · 가상 센서|실제 센서 연결됨|시연 모드 · 가상 센서 데이터|교육용 프로토타입 · 실제 센서 측정/g, 'MODE');
+
+describe('retry (재도전) UI',()=>{
+ it('puts the retry button below the result content (after the graphs) and explains what a retry does',()=>{
+  const html=renderToStaticMarkup(<TeamPracticeScreen {...base} phase="results" playerCount={1} results={[attempt({})]}/>);
+  expect(html).toContain('재도전하기');
+  expect(html).toContain('이전 기록은 모두 보존');
+  expect(html).toContain('가장 높은 점수가 대표 기록');
+  expect(html.indexOf('tp-retry-section')).toBeGreaterThan(html.indexOf('30초 압박 속도 그래프'));
+  expect(html.indexOf('tp-retry-section')).toBeGreaterThan(html.indexOf('tp-result-note'));
+  expect(html.indexOf('tp-retry-section')).toBeGreaterThan(html.lastIndexOf('tp-result-history-group'));
+ });
+ it('shows only the highest-score attempt as the representative result and lists every attempt',()=>{
+  const first=attempt({attemptUuid:'a',score:60,roundNumber:1}), second=attempt({attemptUuid:'b',score:90,grade:'S',roundNumber:2,avgDepth:5.5,maxCombo:9,xp:90}), third=attempt({attemptUuid:'c',score:40,roundNumber:3});
+  const html=renderToStaticMarkup(<TeamPracticeScreen {...base} phase="results" playerCount={1} results={[first,second,third]}/>);
+  expect(html).toContain('<strong>90</strong>');
+  expect(html).not.toContain('<strong>60</strong>');
+  expect(html).toContain('도전 3회 중 최고 점수 · 2회차');
+  expect(html).toContain('등급 S');
+  expect(html).toContain('최대 9콤보');
+  expect(html.match(/tp-result-history-group/g)?.length).toBe(1);
+  for(const text of ['1회차','2회차','3회차','60점','90점','40점','대표']) expect(html).toContain(text);
+  expect(html).toContain('1위');
+ });
+ it('lets each participant retry on the final screen and ranks by representative scores',()=>{
+  const results=[attempt({attemptUuid:'p0a',playerIndex:0,score:50}),attempt({attemptUuid:'p0b',playerIndex:0,score:95,roundNumber:2}),attempt({attemptUuid:'p1a',playerIndex:1,score:80,participant:{studentNumber:'20240002',name:'이두리'}})];
+  const html=renderToStaticMarkup(<TeamPracticeScreen {...base} phase="results" playerCount={2} results={results}/>);
+  expect(html).toContain('김하나 재도전하기');
+  expect(html).toContain('이두리 재도전하기');
+  expect(html).toContain('김하나 · 20240001 1위');
+  expect(html).toContain('이두리 · 20240002 2위');
+ });
+ it('offers a retry on the hand-off screen without breaking the next-participant flow',()=>{
+  const results=[attempt({attemptUuid:'a',score:60}),attempt({attemptUuid:'b',score:80,roundNumber:2})];
+  const html=renderToStaticMarkup(<TeamPracticeScreen {...base} phase="handoff" playerCount={2} currentPlayerIndex={0} participants={[{studentNumber:'20240001',name:'김하나'},{studentNumber:'20240002',name:'이두리'}]} results={results}/>);
+  expect(html).toContain('준비 완료 · 다음 30초 시작');
+  expect(html).toContain('2회차 도전 · 최고 80점이 대표 기록');
+  expect(html).toContain('재도전하기');
+  expect(html.indexOf('재도전하기')).toBeGreaterThan(html.indexOf('준비 완료 · 다음 30초 시작'));
+  expect(html).toContain('이두리님, 준비됐나요?');
+ });
+ it('labels the active screen as a retry',()=>{
+  const html=renderToStaticMarkup(<TeamPracticeScreen {...base} phase="active" connected playerCount={1} participants={[{studentNumber:'20240001',name:'김하나'}]} results={[attempt({})]}/>);
+  expect(html).toContain('김하나 · 재도전 1회');
+ });
+ it('renders identical retry screens in demo and live mode',()=>{
+  const results=[attempt({attemptUuid:'a',score:60}),attempt({attemptUuid:'b',score:80,roundNumber:2})];
+  for(const phase of ['results','handoff'] as const){
+   const props={...base,connected:true,phase,playerCount:2,currentPlayerIndex:0,results};
+   const demo=normalizeMode(renderToStaticMarkup(<TeamPracticeScreen {...props} mode="demo"/>));
+   const live=normalizeMode(renderToStaticMarkup(<TeamPracticeScreen {...props} mode="live"/>));
+   expect(demo).toBe(live);
+   expect(demo).toContain('재도전하기');
+  }
+ });
+ it('keeps save status visible and offers a manual re-save after failure',()=>{
+  const html=renderToStaticMarkup(<TeamPracticeScreen {...base} phase="results" playerCount={1} results={[attempt({})]} saveStatus="failed" onRetrySave={()=>undefined}/>);
+  expect(html).toContain('저장 실패');
+  expect(html).toContain('다시 저장');
+ });
+});
+
+describe('AI 세션 분석 (규칙 기반) on the result screen',()=>{
+ const withEvents=(name:keyof typeof ANALYSIS_SCENARIOS,over:Partial<TeamRoundResult>={})=>{const s=ANALYSIS_SCENARIOS[name]();return attempt({elapsedSeconds:s.elapsedSeconds,compressionCount:s.compressionCount,events:s.events.map(({depth,bpm,recoil,time})=>({depth,bpm,recoil,time})),...over});};
+ const render=(mode:'demo'|'live',results:TeamRoundResult[],players=1)=>renderToStaticMarkup(<TeamPracticeScreen {...base} mode={mode} connected phase="results" playerCount={players} results={results}/>);
+ it('shows every analysis section in the required order, ending with the limits and the retry button',()=>{
+  const html=render('live',[withEvents('lateDepthDrop')]);
+  const order=['tp-results-grid','AI 세션 분석','이번 실습 요약','잘한 점','가장 큰 교정','다음 실습 목표','시간대별 분석','tp-result-note','tp-result-history-group','분석 범위와 한계','tp-retry-section'].map(text=>html.indexOf(text));
+  expect(order.every(index=>index>=0)).toBe(true);
+  expect([...order].sort((a,b)=>a-b)).toEqual(order);
+  expect(html).toContain('[90~120초]');
+  expect(html).toContain('90~120초 전후 교대');
+ });
+ it('uses real measured values and 30s segments for the default practice',()=>{
+  const html=render('live',[withEvents('stable')]);
+  for(const text of ['[0~10초] 안정','[10~20초] 안정','[20~30초] 안정','성인 CPR 30초 실습','2분 전후 피로 추세를 판단하기에 충분하지 않습니다'])expect(html).toContain(text);
+  expect(html).not.toContain('NaN');
+ });
+ it('states the scope limits and never claims to analyse hand position, ventilation or patient condition',()=>{
+  const html=render('live',[withEvents('tooFast')]);
+  expect(html).toContain('손 위치·자세·환기량·환자 상태는 측정하지 않았습니다');
+  expect(html).toContain('피로 분석은 의학적 진단이 아니라 데이터 추세 분석입니다');
+  expect(html).toContain('생성형 AI 아님');
+  const analysisOnly=html.slice(html.indexOf('tp-analysis-list'),html.indexOf('tp-result-note'));
+  expect(analysisOnly).not.toMatch(/손 위치|환기|환자 상태/);
+ });
+ it('explains insufficient data instead of inventing praise',()=>{
+  const html=render('live',[attempt({events:[],compressionCount:0,observedCount:0})]);
+  expect(html).toContain('분석할 유효 압박이 부족해 잘한 점은 판단하지 않았습니다');
+  expect(html).toContain('데이터 부족');
+ });
+ it('renders one analysis per participant (representative attempt) in a team',()=>{
+  const results=[withEvents('stable',{attemptUuid:'x1',playerIndex:0,score:90}),withEvents('tooSlow',{attemptUuid:'x2',playerIndex:1,score:50,participant:{studentNumber:'20240002',name:'이두리'}})];
+  const html=render('live',results,2);
+  expect(html.match(/<article class="tp-analysis tp-panel"/g)?.length).toBe(2);
+  expect(html).toContain('속도 부족');
+ });
+ it('uses exactly the same analysis structure and text in demo and live',()=>{
+  const results=[withEvents('lateDepthDrop')];
+  const cut=(html:string)=>html.slice(html.indexOf('tp-analysis-list'),html.indexOf('tp-result-note'));
+  expect(cut(render('demo',results))).toBe(cut(render('live',results)));
+  expect(normalizeMode(render('demo',results))).toBe(normalizeMode(render('live',results)));
+ });
+ it('analyses the representative (best) attempt only, matching the score shown',()=>{
+  const low=withEvents('tooFast',{attemptUuid:'low',score:30,roundNumber:1}),high=withEvents('stable',{attemptUuid:'high',score:95,roundNumber:2});
+  const html=render('live',[low,high]);
+  expect(html).not.toContain('빠른 경향');
+  expect(html).toContain('최종 점수는 95점');
+ });
 });

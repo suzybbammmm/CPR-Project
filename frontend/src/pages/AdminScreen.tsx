@@ -8,6 +8,8 @@ import type { AdminAttempt } from '../api/admin';
 export function AdminScreen() {
   const [attempts, setAttempts] = useState<AdminAttempt[]>([]);
   const [total, setTotal] = useState(0);
+  const [validTotal, setValidTotal] = useState(0);
+  const [participantTotal, setParticipantTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(false);
@@ -23,6 +25,8 @@ export function AdminScreen() {
       if (version !== requestVersion.current.value) return;
       setAttempts(data.attempts);
       setTotal(data.total);
+      setValidTotal(data.validTotal);
+      setParticipantTotal(data.participantTotal);
     } catch {
       if (version !== requestVersion.current.value) return;
       setLoadError('참가자 정보를 불러오지 못했습니다. 백엔드 서버 연결을 확인하고 다시 시도해주세요.');
@@ -54,8 +58,8 @@ export function AdminScreen() {
       </header>
 
       <section className="adm-section" aria-labelledby="attempts-heading">
-        <h2 id="attempts-heading">참가자 정보 ({total}건)</h2>
-        <p className="adm-contact-note">실습 종료 후 저장된 기록입니다. 같은 참가자의 재도전은 각각 표시되며, 미입력 기록은 연락처가 없습니다.</p>
+        <h2 id="attempts-heading">전체 도전 기록 ({total}건)</h2>
+        <p className="adm-contact-note">참가자 {participantTotal}명 · 유효 도전 {validTotal}건(공개 랭킹의 총 도전 횟수와 동일). 재도전 기록은 모두 표시되며, <strong>대표</strong> 표시가 붙은 최고 점수 기록만 공개 랭킹에 반영됩니다. 미입력 기록은 연락처가 없습니다.</p>
         <div className="adm-search">
           <input
             type="search"

@@ -97,7 +97,7 @@ function ParticipantRuntime({ mode, victimType, playerCount, started }: { mode: 
  elapsedSeconds={team.elapsedSeconds} remainingSeconds={team.remainingSeconds} connected={team.connected} reading={team.reading} coach={team.coach} game={team.game}
  results={team.session.results} participants={team.session.participants} saveStatus={team.saveStatus}
  history={team.session.history}
- onConfigure={team.configure} onRegisterParticipants={team.setParticipants} onStart={team.start} onEndRound={team.endRound} onNextPlayer={team.nextPlayer} onChangeSettings={team.reset}/>;
+ onConfigure={team.configure} onRegisterParticipants={team.setParticipants} onStart={team.start} onEndRound={team.endRound} onNextPlayer={team.nextPlayer} onChangeSettings={team.reset} onRetry={team.retry} onRetrySave={team.retrySave}/>;
 }
 
 function LegacyGameContent() {

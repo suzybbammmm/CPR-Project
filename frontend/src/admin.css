@@ -210,3 +210,10 @@
 .adm-table .adm-empty{text-align:center;padding:30px;color:#71849b}
 .adm-table th{color:#526b88}
 .adm-table{min-width:850px}.adm-table td{white-space:nowrap}
+
+/* 재도전: 대표(최고 점수) 기록 강조 / 무효 기록 흐림 */
+.adm-table tr.adm-row-best td{background:#f3fbf7}
+.adm-table tr.adm-row-invalid td{opacity:.55;text-decoration:line-through}
+.adm-table .adm-attempt{white-space:nowrap;font-weight:700}
+.adm-badge{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:800;text-decoration:none;vertical-align:middle}
+.adm-badge-best{background:#e1f6ee;color:#167d60}.adm-badge-invalid{background:#ffe9e9;color:#c0392b}

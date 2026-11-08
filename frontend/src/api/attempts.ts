@@ -22,6 +22,7 @@ export async function saveAttempt(payload: AttemptPayload): Promise<SaveAttemptR
       name: payload.name,
       phone: payload.phone ?? null,
       player_order: payload.playerOrder,
+      player_count: payload.playerCount ?? 1,
       elapsed_seconds: payload.elapsedSeconds,
       victim_type: payload.victimType,
       score: payload.score,

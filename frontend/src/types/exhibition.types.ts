@@ -16,6 +16,7 @@ export interface AttemptPayload {
   score: number | null;
   compressionEvents: CompressionEventPayload[];
   scoringVersion?: number;
+  playerCount?: number;
 }
 
 export interface CompressionEventPayload {

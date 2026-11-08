@@ -608,6 +608,7 @@ async def admin_export_csv(request: web.Request) -> web.Response:
             "depth_good_percent", "rate_good_percent",
             "elapsed_seconds", "scoring_version",
             "completed_at", "invalidated_at", "invalidated_reason",
+            "attempt_no", "attempt_total", "is_best",
         ]
     )
     for row in data["attempts"]:
@@ -624,6 +625,7 @@ async def admin_export_csv(request: web.Request) -> web.Response:
                 row.get("elapsed_seconds"),
                 row.get("scoring_version", 1),
                 row["completed_at"], row.get("invalidated_at"), row.get("invalidated_reason"),
+                row.get("attempt_no", 1), row.get("attempt_total", 1), row.get("is_best", 0),
             ]
         )
 

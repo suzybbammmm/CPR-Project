@@ -3,12 +3,12 @@ import { CPR_PROFILES, type VictimType } from '../utils/cprGuidance';
 import { assessPracticeCompression, practiceBonus } from '../utils/practiceGame';
 import { calculateGrade } from '../utils/grading';
 import type { SensorReading } from './sensorState';
-import type { ParticipantInfo } from '../types/exhibition.types';
+import type { AttemptPayload, ParticipantInfo } from '../types/exhibition.types';
 
 export const TEAM_ROUND_SECONDS = 30;
 export const TEAM_ROUND_MS = TEAM_ROUND_SECONDS * 1000;
 export type TeamPhase = 'setup' | 'active' | 'handoff' | 'results';
-export interface TeamEvent { depth: number; bpm: number | null; recoil: number | null; points?: number; combo?: number }
+export interface TeamEvent { depth: number; bpm: number | null; recoil: number | null; points?: number; combo?: number; /** Seconds since the round started; lets the session analysis split events into time segments. */ time?: number }
 export interface TeamRoundResult {
   playerIndex: number;
   participant?: ParticipantInfo;
@@ -25,6 +25,11 @@ export interface TeamRoundResult {
   depthGoodPercent: number | null;
   rateGoodPercent: number | null;
   history: ParticipantChartPoint[];
+  /** 1-based challenge number of this participant (retries increase it). */
+  roundNumber?: number;
+  /** Completed compression events kept so each attempt can be saved and re-verified on its own. */
+  events?: TeamEvent[];
+  properPercent?: number;
 }
 export interface TeamSession {
   phase: TeamPhase;
@@ -42,9 +47,11 @@ export interface TeamSession {
   results: TeamRoundResult[];
   participants: ParticipantInfo[];
   sessionUuid: string;
+  /** True once the last participant has finished their first round; retries then return to results. */
+  finished: boolean;
 }
 export function createTeamSession(playerCount: number, victimType: VictimType): TeamSession {
-  return { phase: 'setup', playerCount: Math.max(1, Math.min(4, Math.trunc(playerCount))), victimType, currentPlayerIndex: 0, startedAt: null, events: [], history: [], compressionCount: 0, missingCount: 0, previousFrame: null, lastReceivedAt: null, armed: false, results: [], participants: [], sessionUuid: crypto.randomUUID() };
+  return { phase: 'setup', playerCount: Math.max(1, Math.min(4, Math.trunc(playerCount))), victimType, currentPlayerIndex: 0, startedAt: null, events: [], history: [], compressionCount: 0, missingCount: 0, previousFrame: null, lastReceivedAt: null, armed: false, results: [], participants: [], sessionUuid: crypto.randomUUID(), finished: false };
 }
 export function startTeamRound(state: TeamSession, now: number, baseline: SensorReading | null): TeamSession {
   if (state.phase !== 'setup' && state.phase !== 'handoff') return state;
@@ -60,6 +67,8 @@ export function summarizeTeamRound(state: TeamSession, now: number): TeamRoundRe
     playerIndex: state.currentPlayerIndex,
     participant: state.participants[state.currentPlayerIndex],
     attemptUuid: crypto.randomUUID(),
+    roundNumber: 1 + state.results.filter((result) => result.playerIndex === state.currentPlayerIndex).length,
+    events: state.events.map((event) => ({ ...event })),
     elapsedSeconds: Math.min(TEAM_ROUND_MS, Math.max(0, now - (state.startedAt ?? now))) / 1000,
     compressionCount: state.compressionCount, observedCount: state.events.length, missingCount: state.missingCount,
     ...teamGameStats(state.events, state.victimType),
@@ -72,7 +81,21 @@ export function summarizeTeamRound(state: TeamSession, now: number): TeamRoundRe
 }
 export function finishTeamRound(state: TeamSession, now: number): TeamSession {
   if (state.phase !== 'active') return state;
-  return { ...state, phase: state.currentPlayerIndex + 1 < state.playerCount ? 'handoff' : 'results', results: [...state.results, summarizeTeamRound(state, now)] };
+  // A retry of a participant who is not last in the original order returns to the handoff
+  // screen (order preserved); once everyone has played, retries always return to results.
+  const hasNext = !state.finished && state.currentPlayerIndex + 1 < state.playerCount;
+  return { ...state, phase: hasNext ? 'handoff' : 'results', finished: state.finished || !hasNext, results: [...state.results, summarizeTeamRound(state, now)] };
+}
+/**
+ * Start a brand-new round for an already-played participant. Participant info, order and
+ * victim type are kept; timer, events, history, compression count and sensor baseline are
+ * reset exactly like a normal round start, and previous attempts stay in `results`.
+ */
+export function retryTeamRound(state: TeamSession, playerIndex: number, now: number, baseline: SensorReading | null): TeamSession {
+  if (state.phase !== 'handoff' && state.phase !== 'results') return state;
+  if (state.phase === 'handoff' && playerIndex !== state.currentPlayerIndex) return state;
+  if (!state.results.some((result) => result.playerIndex === playerIndex)) return state;
+  return startTeamRound({ ...state, phase: 'handoff', currentPlayerIndex: playerIndex }, now, baseline);
 }
 export function nextTeamRound(state: TeamSession, now: number, baseline: SensorReading | null): TeamSession {
   if (state.phase !== 'handoff') return state;
@@ -100,7 +123,7 @@ export function recordTeamFrame(state: TeamSession, frame: SensorReading, now: n
   return {
     ...next, compressionCount: current.compressionCount + difference, missingCount: current.missingCount + difference - 1,
     // Only the last completed peak is transmitted; intermediate peaks are unknown.
-    events: [...current.events, { depth: frame.compressionPeakCm, bpm: current.events.length > 0 && frame.compressionBpm !== null && frame.compressionBpm > 0 ? frame.compressionBpm : null, recoil: frame.recoilPercent }]
+    events: [...current.events, { depth: frame.compressionPeakCm, bpm: current.events.length > 0 && frame.compressionBpm !== null && frame.compressionBpm > 0 ? frame.compressionBpm : null, recoil: frame.recoilPercent, time: Math.min(TEAM_ROUND_SECONDS, Math.max(0, (receivedAt - current.startedAt) / 1000)) }]
   };
 }
 
@@ -140,4 +163,51 @@ export function buildCompressionPayload(events: TeamEvent[], victimType: VictimT
    combo=result.combo;
    return{seq:i,depth_cm:event.depth,bpm:event.bpm,recoil_pct:event.recoil,points:result.basePoints,combo_at:combo};
  });
+}
+
+
+/** Tie-break order used everywhere (front end, public ranking SQL, admin): score → depth-good% → rate-good% → max combo → earlier attempt. */
+export const BEST_RESULT_PRIORITY = ['score', 'depthGoodPercent', 'rateGoodPercent', 'maxCombo', 'earlierAttempt'] as const;
+
+/** Same definitions the backend stores in depth_good_percent / rate_good_percent so both sides pick the same attempt. */
+export function rankingMetrics(result: TeamRoundResult, victimType: VictimType) {
+  const scored = (result.events ?? []).filter((event) => event.bpm !== null && event.bpm > 0);
+  if (!result.events) return { depth: result.depthGoodPercent ?? 0, rate: result.rateGoodPercent ?? 0 };
+  const target = CPR_PROFILES[victimType].targetDepthCm;
+  const percent = (hits: number) => scored.length ? Math.round(100 * hits / scored.length) : 0;
+  return {
+    depth: percent(scored.filter((event) => event.depth >= target.min - 1 && event.depth <= target.max + 1).length),
+    rate: percent(scored.filter((event) => (event.bpm ?? 0) >= 85 && (event.bpm ?? 0) <= 135).length)
+  };
+}
+/** Negative when `a` is the better (representative) record. */
+export function compareResults(a: TeamRoundResult, b: TeamRoundResult, victimType: VictimType = 'adult'): number {
+  const am = rankingMetrics(a, victimType), bm = rankingMetrics(b, victimType);
+  return ((b.score ?? -1) - (a.score ?? -1))
+    || (bm.depth - am.depth) || (bm.rate - am.rate)
+    || ((b.maxCombo ?? 0) - (a.maxCombo ?? 0))
+    || ((a.roundNumber ?? 0) - (b.roundNumber ?? 0));
+}
+export function bestResultFor(results: TeamRoundResult[], playerIndex: number, victimType: VictimType = 'adult'): TeamRoundResult | undefined {
+  return results.filter((result) => result.playerIndex === playerIndex).sort((a, b) => compareResults(a, b, victimType))[0];
+}
+/** One representative (highest-score) record per participant, ordered by participant order. */
+export function selectBestResults(results: TeamRoundResult[], victimType: VictimType = 'adult'): TeamRoundResult[] {
+  const indexes = [...new Set(results.map((result) => result.playerIndex))].sort((a, b) => a - b);
+  return indexes.flatMap((index) => bestResultFor(results, index, victimType) ?? []);
+}
+export function attemptsFor(results: TeamRoundResult[], playerIndex: number): TeamRoundResult[] {
+  return results.filter((result) => result.playerIndex === playerIndex);
+}
+
+/** Payload for POST /api/v1/attempts. Demo rounds (no registered participant) are never saved. */
+export function buildAttemptPayload(result: TeamRoundResult, session: Pick<TeamSession, 'sessionUuid' | 'victimType' | 'playerCount'>): (AttemptPayload & { playerCount: number }) | null {
+  if (!result.participant) return null;
+  return {
+    attemptUuid: result.attemptUuid, sessionUuid: session.sessionUuid,
+    studentNumber: result.participant.studentNumber, name: result.participant.name, phone: result.participant.phone,
+    playerOrder: result.playerIndex, elapsedSeconds: result.elapsedSeconds, victimType: session.victimType,
+    score: result.score, scoringVersion: 2, playerCount: session.playerCount,
+    compressionEvents: buildCompressionPayload(result.events ?? [], session.victimType)
+  };
 }

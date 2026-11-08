@@ -378,3 +378,48 @@
 @media(max-width:950px){.tp-coach-feedback{grid-template-columns:minmax(180px,1fr) minmax(250px,1fr) minmax(180px,1fr);gap:12px;inset-inline:14px}.tp-coach-metric{padding:16px 14px}.tp-coach-metric>strong{font-size:20px}.tp-burst-stage .tp-hit{inset-inline:30%}.tp-heart-left{left:17%}.tp-heart-right{right:17%}}
 @media(max-width:600px){.tp-phase-active .tp-live{min-height:760px;grid-template-rows:minmax(390px,1fr) 350px}.tp-burst-stage{min-height:350px}.tp-coach-feedback{inset:45px 10px 12px;grid-template-columns:1fr 1fr;grid-template-rows:auto 155px;grid-template-areas:"depth rate" "neon neon";gap:9px}.tp-coach-metric{min-height:120px;padding:13px 11px;border-radius:15px;gap:4px}.tp-coach-metric>span{font-size:8px;letter-spacing:1px}.tp-coach-metric>strong{font-size:16px}.tp-coach-metric>small{font-size:10px}.tp-neon-core{height:150px}.tp-neon-caption{font-size:8px;letter-spacing:5px}.tp-burst-stage .tp-hit{inset:250px 20% 4px;padding:3px}.tp-burst-stage .tp-hit-combo strong{font-size:42px}.tp-burst-stage .tp-hit-message{font-size:13px}.tp-burst-stage .tp-hit-correction{font-size:20px}.tp-burst-idle{bottom:7px;font-size:10px}.tp-heart-left{left:2%}.tp-heart-right{right:2%}.tp-heart-side svg{width:34px;height:34px}.tp-heart-side{width:100px}}
 @media(prefers-reduced-motion:reduce){.tp-neon-halo,.tp-neon-core.is-beating .tp-neon-heart,.tp-neon-core.is-beating .tp-neon-line{animation:none}.tp-heart-side svg{animation:tp-heart-soft-fade .9s linear both}}
+
+/* ── 재도전 (demo / live 공통) ───────────────────────────── */
+.tp-best-badge{align-self:flex-start;background:#fff4d6;color:#8a5a00;border:1px solid #f1d58a;border-radius:999px;padding:4px 12px;font-size:12px;font-weight:800}
+.tp-attempts{list-style:none;margin:6px 0 0;padding:10px 0 0;border-top:1px dashed #d7e1ee;display:flex;flex-direction:column;gap:5px;font-size:13px;color:#5c6f88}
+.tp-attempts li{display:flex;align-items:center;gap:10px}.tp-attempts li span{min-width:44px;font-weight:700}.tp-attempts li strong{font-weight:850;color:#314862}
+.tp-attempts li em{margin-left:auto;font-style:normal;font-size:11px;font-weight:800;background:#e1f6ee;color:#167d60;border-radius:999px;padding:2px 9px}
+.tp-attempts li.is-best strong{color:#167d60}
+.tp-last-best{display:block;font-size:13px;color:#8a5a00;font-weight:750}
+.tp-retry-section{margin-top:clamp(22px,4vh,40px);padding-top:clamp(18px,3vh,28px);border-top:2px dashed #cfdbec;display:flex;flex-direction:column;align-items:center;gap:16px;text-align:center;flex:none;width:100%}
+.tp-retry-copy h2{font-size:clamp(20px,2.4vw,28px);font-weight:850;letter-spacing:-.5px;margin:4px 0}
+.tp-retry-copy p{max-width:560px;margin:0 auto;font-size:14px;line-height:1.5;color:#75869b}
+.tp-retry-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;width:100%}
+.tp-retry-button{min-width:min(100%,260px);border:2px solid #2d6fe3;background:#fff;color:#2d6fe3;border-radius:16px;padding:clamp(14px,2vh,20px) 28px;font-size:clamp(16px,1.3vw,20px)!important;font-weight:850!important}
+.tp-retry-button:hover{background:#2d6fe3;color:#fff}.tp-retry-button:focus-visible{outline:3px solid #9cc0f7;outline-offset:2px}
+.tp-handoff .tp-retry-section{margin-top:18px;gap:12px}.tp-handoff .tp-retry-copy p{font-size:13px!important}
+.tp-phase-results{padding-bottom:clamp(28px,5vh,56px)}
+@media(max-width:600px){.tp-retry-button{width:100%;min-width:0}}
+
+/* AI 세션 분석 (rule-based) — light theme, matches the other result panels */
+.tp-analysis-list{display:grid;gap:14px;flex:none}
+.tp-analysis{display:grid;gap:12px;padding:clamp(16px,2.4vw,24px);flex:none}
+.tp-analysis-heading h2{font-size:clamp(20px,2.4vw,24px);font-weight:850;letter-spacing:-.8px;margin:4px 0 4px}
+.tp-analysis-heading h2 small{font-weight:700;color:#7d8ba0;font-size:14px;letter-spacing:0}
+.tp-analysis-heading p{font-size:12px;color:#7d8ba0}
+.tp-analysis-block{display:grid;align-content:start;gap:7px;padding:14px 16px;border-radius:15px;background:#f6f8fb;border:1px solid #e5ebf3;min-width:0}
+.tp-analysis-block h3{font-size:14px;font-weight:800;color:#24364c}
+.tp-analysis-block p,.tp-analysis-block li{font-size:13px;line-height:1.6;color:#44566e}
+.tp-analysis-block ul{margin:0;padding-left:17px;display:grid;gap:5px}
+.tp-analysis-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
+.tp-analysis-block.is-good{background:#eefaf5;border-color:#cbeedd}.tp-analysis-block.is-good h3{color:#138665}
+.tp-analysis-block.is-fix{background:#fff7e6;border-color:#fbe3aa}.tp-analysis-block.is-fix h3{color:#a76b26}
+.tp-analysis-block.is-goal{background:#edf4ff;border-color:#d3e4ff}.tp-analysis-block.is-goal h3{color:#2573df}
+.tp-analysis-segments{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.tp-analysis-segments li{display:grid;gap:2px;padding:9px 12px;border-radius:11px;background:#fff;border:1px solid #e9eef5}
+.tp-analysis-segments li strong{font-size:13px;font-weight:800}
+.tp-analysis-segments li span{font-size:11px;color:#7d8ba0}
+.tp-analysis-segments li[data-status="안정"] strong{color:#138665}
+.tp-analysis-segments li[data-status="데이터 부족"] strong{color:#8c99aa}
+.tp-analysis-segments li:not([data-status="안정"]):not([data-status="데이터 부족"]) strong{color:#b5701a}
+.tp-analysis-fatigue{display:grid;gap:3px;margin-top:2px}
+.tp-analysis-fatigue p{font-size:12px;color:#60718a}
+.tp-analysis-fatigue p:last-child{color:#7d8ba0;font-size:11px}
+.tp-analysis-limits{padding:16px 20px;display:grid;gap:7px;flex:none}
+.tp-analysis-limits h3{font-size:14px;font-weight:800;color:#24364c}
+.tp-analysis-limits ul{margin:0;padding-left:17px;font-size:12px;line-height:1.7;color:#60718a}

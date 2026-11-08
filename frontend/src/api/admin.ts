@@ -65,6 +65,15 @@ export interface AdminAttempt {
   studentNumber: string;
   name: string;
   phone: string | null;
+  /** 1-based challenge order of this participant (재도전 시 증가). */
+  attemptNo: number;
+  attemptTotal: number;
+  /** True for the single representative (highest-score) attempt used by ranking/final results. */
+  isBest: boolean;
+}
+
+export interface AdminAttemptsPage {
+  attempts: AdminAttempt[]; total: number; validTotal: number; participantTotal: number; page: number; perPage: number;
 }
 
 export async function getAdminAttempts(options?: {
@@ -73,7 +82,7 @@ export async function getAdminAttempts(options?: {
   search?: string;
   victimType?: string;
   grade?: string;
-}): Promise<{ attempts: AdminAttempt[]; total: number; page: number; perPage: number }> {
+}): Promise<AdminAttemptsPage> {
   const params = new URLSearchParams();
   if (options?.page) params.set('page', String(options.page));
   if (options?.perPage) params.set('per_page', String(options.perPage));
@@ -84,6 +93,8 @@ export async function getAdminAttempts(options?: {
   const raw = await apiFetch<{
     attempts: Record<string, unknown>[];
     total: number;
+    valid_total?: number;
+    participant_total?: number;
     page: number;
     per_page: number;
   }>(`/api/v1/admin/attempts?${params}`);
@@ -113,8 +124,13 @@ export async function getAdminAttempts(options?: {
       studentNumber: (r.student_number as string) ?? '',
       name: (r.name as string) ?? '',
       phone: (r.phone as string | null) ?? null,
+      attemptNo: (r.attempt_no as number | undefined) ?? 1,
+      attemptTotal: (r.attempt_total as number | undefined) ?? 1,
+      isBest: Boolean(r.is_best),
     })),
     total: raw.total,
+    validTotal: raw.valid_total ?? raw.total,
+    participantTotal: raw.participant_total ?? 0,
     page: raw.page,
     perPage: raw.per_page,
   };

@@ -56,25 +56,25 @@ export async function getLeaderboard(options?: {
   };
   const [legacy, current] = await Promise.all([fetchVersion(1), fetchVersion(2)]);
 
+  // Same ordering as the backend SQL: score → depth-good% → rate-good% → max combo → earlier record.
+  const better = (a: RawEntry, b: RawEntry) =>
+    ((b.score ?? -1) - (a.score ?? -1)) || (b.depth_good_percent - a.depth_good_percent)
+    || (b.rate_good_percent - a.rate_good_percent) || (b.max_combo - a.max_combo)
+    || a.achieved_at.localeCompare(b.achieved_at);
   const bestByParticipant = new Map<string, RawEntry>();
+  const attemptTotals = new Map<string, number>();
   for (const entry of [...legacy.entries, ...current.entries]) {
     const key = entry.participant_id != null
       ? `id:${entry.participant_id}`
       : `${entry.masked_student_number}:${entry.masked_name}`;
+    // A participant can hold both v1 and v2 records: the challenge count is the sum of both.
+    attemptTotals.set(key, (attemptTotals.get(key) ?? 0) + (entry.attempt_count ?? 1));
     const previous = bestByParticipant.get(key);
-    const score = entry.score ?? -1;
-    const previousScore = previous?.score ?? -1;
-    if (!previous || score > previousScore
-      || (score === previousScore && entry.max_combo > previous.max_combo)) {
-      bestByParticipant.set(key, entry);
-    }
+    if (!previous || better(entry, previous) < 0) bestByParticipant.set(key, entry);
   }
-  const mergedEntries = [...bestByParticipant.values()]
-    .sort((a, b) => (b.score ?? -1) - (a.score ?? -1)
-      || b.depth_good_percent - a.depth_good_percent
-      || b.rate_good_percent - a.rate_good_percent
-      || b.max_combo - a.max_combo)
-    .map((entry, index) => ({ ...entry, rank: index + 1 }));
+  const mergedEntries = [...bestByParticipant.entries()]
+    .sort(([, a], [, b]) => better(a, b))
+    .map(([key, entry], index) => ({ ...entry, rank: index + 1, attempt_count: attemptTotals.get(key) ?? 1 }));
   const raw = current;
 
   return {
